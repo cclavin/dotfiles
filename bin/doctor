@@ -162,7 +162,11 @@ _collect_repo() {
   [[ -d "$dir/.git" ]] || return 0
   name="$(basename "$dir")"
   branch="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
-  counts="$(git -C "$dir" rev-list --left-right --count '@{u}...HEAD' 2>/dev/null || printf '0\t0')"
+  if git -C "$dir" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+    counts="$(git -C "$dir" rev-list --left-right --count '@{u}...HEAD' 2>/dev/null || printf '0\t0')"
+  else
+    counts=$'0\t0'; add_warn "repo ${name} has no upstream (commits are not backed up)"
+  fi
   behind="$(echo "$counts" | cut -f1)"; ahead="$(echo "$counts" | cut -f2)"
   if [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]]; then
     state="dirty"; add_warn "repo ${name} has uncommitted changes"
@@ -178,7 +182,7 @@ collect_repos() {
   _collect_repo "$DOTFILES"; SEEN_REPOS="$(basename "$DOTFILES")"
   if [[ -d "$HOME/infra" ]]; then _collect_repo "$HOME/infra"; SEEN_REPOS+=" infra"; fi
   local d name
-  for d in "$HOME/workspace/code"/*/; do
+  for d in "$HOME/workspace/code"/*/ "$HOME/workspace"/*/; do
     [[ -d "$d/.git" ]] || continue
     name="$(basename "$d")"
     [[ " $SEEN_REPOS " == *" $name "* ]] && continue
