@@ -190,6 +190,17 @@ collect_repos() {
   done
 }
 
+# ---- Backup freshness ----------------------------------------------------
+# Only checks machines that run a backup job writing this marker; absent = skipped.
+
+collect_backup() {
+  local f="${XDG_STATE_HOME:-$HOME/.local/state}/wsl-backup/last-success" age
+  [[ -f "$f" ]] || return 0
+  age=$(( ( $(date +%s) - $(stat -c %Y "$f") ) / 3600 ))
+  [[ "$age" -gt 48 ]] && add_warn "last backup succeeded ${age}h ago"
+  return 0
+}
+
 # ---- Configured remote hosts -------------------------------------------------
 
 _remote_health() {
@@ -342,6 +353,7 @@ collect_disk
 collect_mem
 collect_services
 collect_repos
+collect_backup
 $DO_REMOTE && collect_remote
 
 if $MODE_JSON; then render_json; else render_human; fi
