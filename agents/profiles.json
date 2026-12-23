@@ -1,0 +1,7 @@
+{
+  "default": {
+    "tools": ["claude-code", "codex-cli", "gemini-cli", "antigravity"],
+    "skills": ["design-interview", "handoff", "promote-memory"],
+    "deny_servers": []
+  }
+}

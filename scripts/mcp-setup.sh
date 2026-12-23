@@ -6,6 +6,7 @@
 #   bash scripts/mcp-setup.sh --dry-run           # preview
 #   bash scripts/mcp-setup.sh --tool claude-code  # single tool
 #   bash scripts/mcp-setup.sh --force             # overwrite existing entries
+#   bash scripts/mcp-setup.sh --agents            # render agents/ instructions + skills
 #
 # All flags are passed through to mcp/deploy.py.
 

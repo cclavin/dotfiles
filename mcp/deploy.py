@@ -20,6 +20,9 @@ Usage:
   python mcp/deploy.py --force                 # overwrite existing entries
   python mcp/deploy.py --force --server NAME   # rotate a single key
 
+  python mcp/deploy.py --agents                # render agents/ (instructions + skills)
+  python mcp/deploy.py --profile NAME          # profile from agents/profiles.json
+
 Supported tools: claude-code, gemini-cli, antigravity, codex-cli
 """
 
@@ -83,6 +86,22 @@ TOOL_CONFIGS = {
         "format": "toml",
         "mcp_key": "mcp_servers",
     },
+}
+
+# -- Agent tree ---------------------------------------------------------------
+
+AGENTS_ROOT = SCRIPT_DIR.parent / "agents"
+MARKER = "<!-- managed by dotfiles/agents -->"
+BEGIN = "<!-- BEGIN dotfiles/agents -->"
+END = "<!-- END dotfiles/agents -->"
+
+# config dir, instructions file, skills dir (both relative to a home), and
+# whether the instructions file is ours alone or shared with hand-written text.
+AGENT_TARGETS = {
+    "claude-code": (".claude", ".claude/rules/agents.md", ".claude/skills", True),
+    "codex-cli": (".codex", ".codex/AGENTS.md", ".codex/skills", False),
+    "gemini-cli": (".gemini", ".gemini/GEMINI.md", ".gemini/skills", False),
+    "antigravity": (".gemini/antigravity-ide", ".gemini/GEMINI.md", ".gemini/config/skills", False),
 }
 
 # -- Helpers ------------------------------------------------------------------
@@ -250,6 +269,94 @@ def deploy_toml(tool_name: str, tc: dict, servers: dict, dry_run: bool, expand: 
             f.write(raw_text)
         print(f"  Written: {live_path}")
 
+# -- Agent render -------------------------------------------------------------
+
+def load_profile(name: str) -> dict:
+    with open(AGENTS_ROOT / "profiles.json", encoding="utf-8") as f:
+        profiles = json.load(f)
+    if name not in profiles:
+        sys.exit(f"unknown profile '{name}' (have: {', '.join(profiles)})")
+    return profiles[name]
+
+
+def render_placeholders(text: str, windows: bool) -> str:
+    """Fill machine-specific paths in the form the target OS understands."""
+    vault = os.environ.get("VAULT_ROOT")
+    if not vault:
+        default = _win_home / "Documents" / "workspace" / "vault"
+        vault = str(default if default.exists() else HOME / "workspace" / "vault")
+    doctor = "doctor --json"
+    if windows:
+        vault = re.sub(r"^/mnt/([a-z])/", lambda m: m.group(1).upper() + ":/", vault)
+        doctor = "wsl.exe -e bash -lc '~/.local/bin/doctor --json'"
+    return text.replace("{{VAULT_ROOT}}", vault).replace("{{DOCTOR}}", doctor)
+
+
+def write_managed(path: Path, body: str, owned: bool, dry_run: bool, force: bool):
+    """Write our content without clobbering anything written by hand.
+
+    owned=True: the whole file is ours and must carry MARKER to be replaced.
+    owned=False: only the BEGIN..END block is ours; the rest is preserved.
+    """
+    old = ""
+    if path.exists():
+        with open(path, encoding="utf-8", newline="") as f:
+            old = f.read()
+    newline = "\r\n" if "\r\n" in old else "\n"
+    current = old.replace("\r\n", "\n")
+
+    if owned:
+        if current and MARKER not in current and not force:
+            print(f"  = Skipping (not managed by us): {path}")
+            return
+        new = body
+    else:
+        block = f"{BEGIN}\n{body.rstrip()}\n{END}\n"
+        pattern = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", re.DOTALL)
+        if pattern.search(current):
+            new = pattern.sub(lambda _: block, current)
+        else:
+            new = (current.rstrip("\n") + "\n\n" if current.strip() else "") + block
+
+    if new == current:
+        print(f"  = Unchanged: {path}")
+        return
+    print(f"  {'~ Updating' if old else '+ Creating'}: {path}")
+    if dry_run:
+        return
+    if old:
+        backup(str(path))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline=newline) as f:
+        f.write(new)
+
+
+def deploy_agents(tools: list, profile: dict, dry_run: bool, force: bool):
+    homes = [(HOME, False)]
+    if _win_home.exists():
+        homes.append((_win_home, True))
+    instructions = (AGENTS_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+
+    for tool in tools:
+        config_dir, doc, skills_dir, owned = AGENT_TARGETS[tool]
+        print(f"[{tool}]")
+        for home, windows in homes:
+            if not (home / config_dir).is_dir():
+                continue
+            body = render_placeholders(instructions, windows)
+            if owned:
+                body = f"{MARKER}\n{body}"
+            write_managed(home / doc, body, owned, dry_run, force)
+            for skill in profile["skills"]:
+                text = (AGENTS_ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+                # The marker goes after the frontmatter, which must stay first.
+                head, frontmatter, rest = text.split("---\n", 2)
+                text = f"---\n{frontmatter}---\n{MARKER}\n{rest}"
+                target = home / skills_dir / skill / "SKILL.md"
+                write_managed(target, render_placeholders(text, windows), True, dry_run, force)
+        print()
+
+
 # -- Main ---------------------------------------------------------------------
 
 def main():
@@ -281,15 +388,31 @@ def main():
         metavar="NAME",
         help="Only deploy this server name (filter). Combine with --force to rotate a single key.",
     )
+    parser.add_argument(
+        "--agents",
+        action="store_true",
+        help="Render agents/ instructions and skills instead of MCP servers.",
+    )
+    parser.add_argument(
+        "--profile",
+        default="default",
+        help="Profile from agents/profiles.json (default: default).",
+    )
     args = parser.parse_args()
 
+    profile = load_profile(args.profile)
     targets = [args.tool] if args.tool else list(TOOL_CONFIGS.keys())
+    targets = [t for t in targets if t in profile["tools"]]
     expand = not args.no_expand
 
     if args.dry_run:
         print("-- DRY RUN -- no files will be written --\n")
     if args.force:
         print("-- FORCE mode -- existing entries will be overwritten --\n")
+
+    if args.agents:
+        deploy_agents(targets, profile, args.dry_run, args.force)
+        return
 
     for tool_name in targets:
         tc = TOOL_CONFIGS[tool_name]
@@ -312,6 +435,8 @@ def main():
             if local_servers:
                 print(f"  Local overlay: +{len(local_servers)} private server(s) from mcp/local/")
                 servers = {**servers, **local_servers}
+
+        servers = {k: v for k, v in servers.items() if k not in profile["deny_servers"]}
 
         if args.server:
             if args.server not in servers:
