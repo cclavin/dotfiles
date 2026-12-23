@@ -14,6 +14,8 @@
 #     DOCTOR_HEALTH_HOSTS="<ssh-alias> ..." # full health snapshot over SSH
 #     DOCTOR_PING_HOSTS="<ssh-alias> ..."   # reachability check only
 #     DOCTOR_SERVICES="name:port ..."       # override the local service list
+#     DOCTOR_GPU_POWER_LIMIT="<watts>"      # warn if the NVIDIA power limit differs
+#     DOCTOR_GPU_D3COLD_OFF=1               # warn if EnableD3Cold=0 is missing (WSL)
 #
 # SSH aliases resolve via your private ~/.ssh/config, so no addresses appear here.
 #
@@ -201,6 +203,33 @@ collect_backup() {
   return 0
 }
 
+# ---- GPU setting drift ---------------------------------------------------
+# Driver updates can silently reset both settings. Opt-in via the config file.
+
+collect_gpu() {
+  local want="${DOCTOR_GPU_POWER_LIMIT:-}" got
+  if [[ -n "$want" ]]; then
+    got="$(nvidia-smi --query-gpu=power.limit --format=csv,noheader,nounits 2>/dev/null | head -n1)"
+    got="${got%.*}"
+    [[ "$got" == "$want" ]] || add_warn "GPU power limit is ${got:-unreadable}W, expected ${want}W"
+  fi
+  [[ "${DOCTOR_GPU_D3COLD_OFF:-}" == 1 ]] && $IS_WSL && _check_d3cold
+  return 0
+}
+
+_check_d3cold() {
+  local reg=/mnt/c/Windows/System32/reg.exe i key found=false
+  local class='HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+  for i in 0000 0001 0002 0003; do
+    key="${class}\\${i}"
+    "$reg" query "$key" /v DriverDesc 2>/dev/null | grep -q NVIDIA || continue
+    found=true
+    "$reg" query "$key" /v EnableD3Cold 2>/dev/null | grep -Eq 'REG_DWORD[[:space:]]+0x0[[:space:]]*$' ||
+      add_warn "EnableD3Cold=0 missing on GPU subkey ${i}"
+  done
+  $found || add_warn "could not read the NVIDIA registry key to check EnableD3Cold"
+}
+
 # ---- Configured remote hosts -------------------------------------------------
 
 _remote_health() {
@@ -354,6 +383,7 @@ collect_mem
 collect_services
 collect_repos
 collect_backup
+collect_gpu
 $DO_REMOTE && collect_remote
 
 if $MODE_JSON; then render_json; else render_human; fi
