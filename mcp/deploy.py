@@ -56,15 +56,15 @@ HOME = Path.home()
 # Windows home from the current Linux username.
 _win_home = Path(f"/mnt/c/Users/{os.getenv('USER', HOME.name)}")
 _antigravity_config = (
-    _win_home / ".gemini" / "antigravity-ide" / "mcp_config.json"
+    _win_home / ".gemini" / "config" / "mcp_config.json"
     if _win_home.exists()
-    else HOME / ".gemini" / "antigravity-ide" / "mcp_config.json"
+    else HOME / ".gemini" / "config" / "mcp_config.json"
 )
 
 TOOL_CONFIGS = {
     "claude-code": {
         "registration": str(MCP_ROOT / "registrations" / "claude-code.json"),
-        "live_config": str(HOME / ".claude" / "settings.json"),
+        "live_config": str(HOME / ".claude.json"),
         "format": "json",
         "mcp_key": "mcpServers",
     },
@@ -101,7 +101,7 @@ AGENT_TARGETS = {
     "claude-code": (".claude", ".claude/rules/agents.md", ".claude/skills", True),
     "codex-cli": (".codex", ".codex/AGENTS.md", ".codex/skills", False),
     "gemini-cli": (".gemini", ".gemini/GEMINI.md", ".gemini/skills", False),
-    "antigravity": (".gemini/antigravity-ide", ".gemini/GEMINI.md", ".gemini/config/skills", False),
+    "antigravity": (".gemini/config", ".gemini/GEMINI.md", ".gemini/config/skills", False),
 }
 
 # -- Helpers ------------------------------------------------------------------
