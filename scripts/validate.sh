@@ -63,7 +63,7 @@ check_dir() {
 check_git_config() {
   local key="$1"
   local value
-  value="$(git config --global "$key" 2>/dev/null)"
+  value="$(git config --global "$key" 2>/dev/null || true)"
   if [[ -n "$value" ]]; then
     success "git config: $key = $value"
   else
@@ -101,7 +101,7 @@ if command -v bat &>/dev/null || command -v batcat &>/dev/null; then
   success "command: bat"
 else
   warn "FAIL command not found: bat"
-  ((ERRORS++))
+  ERRORS=$((ERRORS + 1))
 fi
 
 if $IS_LINUX; then
@@ -138,14 +138,14 @@ if git config --global user.name &>/dev/null; then
   success "git config readable"
 else
   warn "FAIL git config not readable"
-  ((ERRORS++))
+  ERRORS=$((ERRORS + 1))
 fi
 
 if command -v starship &>/dev/null && starship print-config &>/dev/null 2>&1; then
   success "starship config valid"
 elif command -v starship &>/dev/null; then
   warn "FAIL starship config invalid"
-  ((ERRORS++))
+  ERRORS=$((ERRORS + 1))
 fi
 
 # ---- Git config -------------------------------------------------------------
@@ -178,7 +178,7 @@ if [[ -f "$HOME/.claude/settings.json" ]] && _has_python; then
     success "claude settings.json has $mcp_count MCP server(s)"
   else
     warn "FAIL ~/.claude/settings.json has no MCP servers -- run: bash scripts/mcp-setup.sh"
-    ((ERRORS++))
+    ERRORS=$((ERRORS + 1))
   fi
 fi
 
