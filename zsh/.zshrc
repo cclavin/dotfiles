@@ -1,5 +1,10 @@
 export PATH="$HOME/.local/bin:$PATH"
 
+# Land fresh interactive SSH sessions from Win32-OpenSSH in ~ instead of /mnt/c/Users/...
+if [[ -z "$TMUX" && -t 0 && ( -n "$SSH_CLIENT" || -n "$SSH_TTY" ) && -z "$VSCODE_INJECTION" && "$PWD" == /mnt/c/* ]]; then
+  cd "$HOME"
+fi
+
 # Show system info only when a fresh tmux session is about to be created (not on re-attach).
 if [[ -z "$TMUX" && -t 0 ]] \
    && { [[ "$OSTYPE" == "darwin"* && "$TERM_PROGRAM" != "vscode" ]] \
